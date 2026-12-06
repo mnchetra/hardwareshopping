@@ -26,6 +26,11 @@ import {
 import './App.css';
 
 const currentYear = new Date().getFullYear();
+const isLocalHost =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1' ||
+    window.location.hostname === '');
 
 export default function App() {
   const [cart, setCart] = useState(() => {
@@ -402,14 +407,16 @@ export default function App() {
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    className="add-product-trigger-btn"
-                    onClick={() => setIsAddProductOpen(true)}
-                  >
-                    <Plus size={15} />
-                    <span>Add Product</span>
-                  </button>
+                  {isLocalHost && (
+                    <button
+                      type="button"
+                      className="add-product-trigger-btn"
+                      onClick={() => setIsAddProductOpen(true)}
+                    >
+                      <Plus size={15} />
+                      <span>Add Product</span>
+                    </button>
+                  )}
 
                   <span className="products-count-badge">
                     {filteredProducts.length} {filteredProducts.length === 1 ? 'product' : 'products'}
@@ -496,7 +503,7 @@ export default function App() {
         isOpen={Boolean(quickViewProduct)}
         onClose={() => setQuickViewProduct(null)}
         onAddToCart={handleAddToCart}
-        onDeleteProduct={handleDeleteProduct}
+        onDeleteProduct={isLocalHost ? handleDeleteProduct : undefined}
         inCartQty={
           quickViewProduct
             ? cart.find((i) => i.product.id === quickViewProduct.id)?.quantity || 0
@@ -504,13 +511,15 @@ export default function App() {
         }
       />
 
-      {/* Add Product Modal */}
-      <AddProductModal
-        isOpen={isAddProductOpen}
-        onClose={() => setIsAddProductOpen(false)}
-        onAddProduct={handleCreateProduct}
-        isApiConnected={isApiConnected}
-      />
+      {/* Add Product Modal (Local Only) */}
+      {isLocalHost && (
+        <AddProductModal
+          isOpen={isAddProductOpen}
+          onClose={() => setIsAddProductOpen(false)}
+          onAddProduct={handleCreateProduct}
+          isApiConnected={isApiConnected}
+        />
+      )}
 
       {/* Checkout Modal */}
       <CheckoutModal
