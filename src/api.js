@@ -1,5 +1,6 @@
 const DEFAULT_API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api';
+const LOCAL_API_BASE_URL = 'http://127.0.0.1:8000/api';
 
 function getApiBaseUrl() {
   try {
@@ -12,6 +13,11 @@ function getApiBaseUrl() {
     }
     const saved = localStorage.getItem('hardwareshopping_api_url');
     if (saved) return saved;
+
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1' || host === '') {
+      return LOCAL_API_BASE_URL;
+    }
   } catch {
     // Ignore storage/URL errors
   }
