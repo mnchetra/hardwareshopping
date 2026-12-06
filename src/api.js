@@ -1,6 +1,22 @@
-import { PRODUCTS } from './data/products';
+const DEFAULT_API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api';
+function getApiBaseUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const paramUrl = params.get('api');
+    if (paramUrl) {
+      const cleaned = paramUrl.replace(/\/+$/, '');
+      localStorage.setItem('hardwareshopping_api_url', cleaned);
+      return cleaned;
+    }
+    const saved = localStorage.getItem('hardwareshopping_api_url');
+    if (saved) return saved;
+  } catch {
+    // Ignore storage/URL errors
+  }
+  return DEFAULT_API_BASE_URL;
+}
 
 const DEFAULT_IMAGE = 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?auto=format&fit=crop&w=800&q=80';
 
@@ -55,7 +71,7 @@ export function normalizeProduct(raw) {
 export async function fetchProductsApi(options = {}) {
   const { search = '', category = '', sortBy = '', sortOrder = '' } = options;
 
-  const url = new URL(`${API_BASE_URL}/products`);
+  const url = new URL(`${getApiBaseUrl()}/products`);
   url.searchParams.append('per_page', '100');
   if (search) url.searchParams.append('search', search);
   if (category && category !== 'All') url.searchParams.append('category', category);
@@ -93,7 +109,7 @@ export async function createProductApi(productData) {
     is_active: true
   };
 
-  const response = await fetch(`${API_BASE_URL}/products`, {
+  const response = await fetch(`${getApiBaseUrl()}/products`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -116,7 +132,7 @@ export async function createProductApi(productData) {
  * Delete a product from the Laravel API backend
  */
 export async function deleteProductApi(id) {
-  const response = await fetch(`${API_BASE_URL}/products/${id}`, {
+  const response = await fetch(`${getApiBaseUrl()}/products/${id}`, {
     method: 'DELETE',
     headers: {
       'Accept': 'application/json'

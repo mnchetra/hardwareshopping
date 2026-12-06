@@ -6,6 +6,7 @@ import { ProductCard } from './components/ProductCard';
 import { ProductQuickViewModal } from './components/ProductQuickViewModal';
 import { AddProductModal } from './components/AddProductModal';
 import { CartView } from './components/CartView';
+import { FavoritesView } from './components/FavoritesView';
 import { CheckoutModal } from './components/CheckoutModal';
 import { Toast } from './components/Toast';
 import {
@@ -36,7 +37,16 @@ export default function App() {
     }
   });
 
-  const [activeTab, setActiveTab] = useState('shop'); // 'shop' or 'cart'
+  const [favorites, setFavorites] = useState(() => {
+    try {
+      const saved = localStorage.getItem('hardwareshopping_favorites');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [activeTab, setActiveTab] = useState('shop'); // 'shop', 'favorites', or 'cart'
   const [products, setProducts] = useState(() => PRODUCTS.map(normalizeProduct));
   const [isApiConnected, setIsApiConnected] = useState(false);
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
@@ -92,6 +102,15 @@ export default function App() {
       console.error('Failed to save cart to localStorage', e);
     }
   }, [cart]);
+
+  // Sync favorites to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem('hardwareshopping_favorites', JSON.stringify(favorites));
+    } catch (e) {
+      console.error('Failed to save favorites to localStorage', e);
+    }
+  }, [favorites]);
 
   // Toast notification helper
   const showNotification = (title, message = '', type = 'info') => {
@@ -167,6 +186,52 @@ export default function App() {
     showNotification('Order Confirmed!', `Order #${orderId} was placed.`, 'success');
   };
 
+  // Toggle favorite
+  const handleToggleFavorite = (product) => {
+    const exists = favorites.includes(product.id);
+    setFavorites((prev) =>
+      exists ? prev.filter((id) => id !== product.id) : [...prev, product.id]
+    );
+    showNotification(
+      exists ? 'Removed from Favorites' : 'Saved to Favorites',
+      product.name,
+      exists ? 'info' : 'success'
+    );
+  };
+
+  // Clear all favorites
+  const handleClearFavorites = () => {
+    if (window.confirm('Remove all saved favorites?')) {
+      setFavorites([]);
+      showNotification('Favorites Cleared', 'All saved items removed.', 'info');
+    }
+  };
+
+  // Add all favorites to cart
+  const handleAddAllFavoritesToCart = () => {
+    const favItems = products.filter((p) => favorites.includes(p.id));
+    if (favItems.length === 0) return;
+
+    setCart((prevCart) => {
+      const updated = [...prevCart];
+      favItems.forEach((product) => {
+        const idx = updated.findIndex((item) => item.product.id === product.id);
+        if (idx > -1) {
+          updated[idx] = { ...updated[idx], quantity: updated[idx].quantity + 1 };
+        } else {
+          updated.push({ product, quantity: 1 });
+        }
+      });
+      return updated;
+    });
+
+    showNotification(
+      'Added Favorites to Bag',
+      `${favItems.length} ${favItems.length === 1 ? 'item' : 'items'} added to your bag.`,
+      'success'
+    );
+  };
+
   // Handle Add Product (Laravel API with local catalog fallback)
   const handleCreateProduct = async (newProductData) => {
     if (isApiConnected) {
@@ -226,6 +291,7 @@ export default function App() {
   });
 
   const totalCartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const favoriteProducts = products.filter((p) => favorites.includes(p.id));
 
   return (
     <div className="app-container">
@@ -235,6 +301,7 @@ export default function App() {
       {/* Top Navbar */}
       <Navbar
         cartCount={totalCartCount}
+        favoritesCount={favoriteProducts.length}
         onOpenCart={() => setActiveTab('cart')}
         activeTab={activeTab}
         onSelectTab={(tab) => setActiveTab(tab)}
@@ -377,6 +444,8 @@ export default function App() {
                         onAddToCart={handleAddToCart}
                         onQuickView={(p) => setQuickViewProduct(p)}
                         inCartQty={cartItem ? cartItem.quantity : 0}
+                        isFavorite={favorites.includes(product.id)}
+                        onToggleFavorite={handleToggleFavorite}
                       />
                     );
                   })}
@@ -397,6 +466,17 @@ export default function App() {
               )}
             </section>
           </div>
+        ) : activeTab === 'favorites' ? (
+          <FavoritesView
+            favoriteProducts={favoriteProducts}
+            cart={cart}
+            onToggleFavorite={handleToggleFavorite}
+            onClearFavorites={handleClearFavorites}
+            onAddToCart={handleAddToCart}
+            onAddAllToCart={handleAddAllFavoritesToCart}
+            onQuickView={(p) => setQuickViewProduct(p)}
+            onBackToShop={() => setActiveTab('shop')}
+          />
         ) : (
           /* Bag / Cart View */
           <CartView

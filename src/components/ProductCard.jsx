@@ -1,9 +1,15 @@
 import { useState } from 'react';
 import { Star, ShoppingCart, Check, Eye, Heart } from './Icons';
 
-export function ProductCard({ product, onAddToCart, onQuickView, inCartQty = 0 }) {
+export function ProductCard({
+  product,
+  onAddToCart,
+  onQuickView,
+  inCartQty = 0,
+  isFavorite = false,
+  onToggleFavorite
+}) {
   const [isAddedRecently, setIsAddedRecently] = useState(false);
-  const [isLiked, setIsLiked] = useState(false);
 
   const handleAdd = (e) => {
     e.stopPropagation();
@@ -41,15 +47,15 @@ export function ProductCard({ product, onAddToCart, onQuickView, inCartQty = 0 }
         <div className="product-card-top-right">
           <button
             type="button"
-            className={`card-icon-btn ${isLiked ? 'liked' : ''}`}
+            className={`card-icon-btn ${isFavorite ? 'liked' : ''}`}
             onClick={(e) => {
               e.stopPropagation();
-              setIsLiked(!isLiked);
+              if (onToggleFavorite) onToggleFavorite(product);
             }}
-            aria-label="Add to wishlist"
-            title="Wishlist"
+            aria-label={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+            title={isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
           >
-            <Heart size={15} filled={isLiked} />
+            <Heart size={15} filled={isFavorite} />
           </button>
           
           <button

@@ -1,6 +1,14 @@
-import { ShoppingBag, Sparkles, Search } from './Icons';
+import { ShoppingBag, Sparkles, Search, Heart } from './Icons';
 
-export function Navbar({ cartCount, onOpenCart, activeTab, onSelectTab, searchQuery, onSearchChange }) {
+export function Navbar({
+  cartCount,
+  favoritesCount = 0,
+  onOpenCart,
+  activeTab,
+  onSelectTab,
+  searchQuery,
+  onSearchChange
+}) {
   return (
     <header className="navbar-container">
       <div className="navbar-inner">
@@ -39,6 +47,22 @@ export function Navbar({ cartCount, onOpenCart, activeTab, onSelectTab, searchQu
             onClick={() => onSelectTab('shop')}
           >
             Collection
+          </button>
+
+          <button
+            className={`nav-link-btn nav-fav-btn ${activeTab === 'favorites' ? 'active' : ''}`}
+            onClick={() => onSelectTab('favorites')}
+            aria-label="View favorites"
+          >
+            <Heart
+              size={16}
+              filled={activeTab === 'favorites' || favoritesCount > 0}
+              className={favoritesCount > 0 ? 'nav-fav-heart-active' : ''}
+            />
+            <span>Favorites</span>
+            {favoritesCount > 0 && (
+              <span className="fav-badge-counter">{favoritesCount}</span>
+            )}
           </button>
 
           <button
