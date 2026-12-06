@@ -145,3 +145,51 @@ export async function deleteProductApi(id) {
 
   return true;
 }
+
+/**
+ * Create a new order in the Laravel API backend (POST /api/orders)
+ */
+export async function createOrderApi(orderPayload) {
+  const response = await fetch(`${getApiBaseUrl()}/orders`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json'
+    },
+    body: JSON.stringify(orderPayload)
+  });
+
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const firstFieldError = json.errors
+      ? Object.values(json.errors).flat()[0]
+      : null;
+    throw new Error(firstFieldError || json.message || `Failed to create order (${response.status})`);
+  }
+
+  return json.data || json;
+}
+
+/**
+ * Create a payment record in the Laravel API backend (POST /api/payments)
+ */
+export async function createPaymentApi(paymentPayload) {
+  const response = await fetch(`${getApiBaseUrl()}/payments`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json'
+    },
+    body: JSON.stringify(paymentPayload)
+  });
+
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const firstFieldError = json.errors
+      ? Object.values(json.errors).flat()[0]
+      : null;
+    throw new Error(firstFieldError || json.message || `Failed to record payment (${response.status})`);
+  }
+
+  return json.data || json;
+}

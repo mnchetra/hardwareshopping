@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { X, Check, ShieldCheck, ArrowRight, Truck } from './Icons';
+import { createOrderApi, createPaymentApi } from '../api';
 
 const SHIPPING_METHODS = [
   {
@@ -25,7 +26,35 @@ const SHIPPING_METHODS = [
   }
 ];
 
-export function CheckoutModal({ orderSummary, cartItems, isOpen, onClose, onCompleteOrder }) {
+const PAYMENT_METHODS = [
+  {
+    id: 'card',
+    name: 'Credit / Debit Card',
+    desc: 'Instant confirmation',
+    badge: 'Instant'
+  },
+  {
+    id: 'bank_transfer',
+    name: 'Bank Transfer',
+    desc: 'Direct wire / ABA / KHQR',
+    badge: 'Manual'
+  },
+  {
+    id: 'cash_on_delivery',
+    name: 'Cash on Delivery',
+    desc: 'Pay when package arrives',
+    badge: 'COD'
+  }
+];
+
+export function CheckoutModal({
+  orderSummary,
+  cartItems,
+  isOpen,
+  onClose,
+  onCompleteOrder,
+  isApiConnected = false
+}) {
   // 1-5. Customer Data state
   const [formData, setFormData] = useState({
     firstName: '',
@@ -36,7 +65,8 @@ export function CheckoutModal({ orderSummary, cartItems, isOpen, onClose, onComp
     city: '',
     state: '',
     zipCode: '',
-    shippingMethod: 'standard'
+    shippingMethod: 'standard',
+    paymentMethod: 'card'
   });
 
   // 6. Validation errors state
@@ -44,6 +74,7 @@ export function CheckoutModal({ orderSummary, cartItems, isOpen, onClose, onComp
   const [touched, setTouched] = useState({});
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [orderSuccess, setOrderSuccess] = useState(false);
   const [placedOrderDetails, setPlacedOrderDetails] = useState(null);
 
@@ -52,6 +83,8 @@ export function CheckoutModal({ orderSummary, cartItems, isOpen, onClose, onComp
   // 7 & 9. Shipping Method & Grand Total Calculations
   const selectedShipping =
     SHIPPING_METHODS.find((m) => m.id === formData.shippingMethod) || SHIPPING_METHODS[0];
+  const selectedPayment =
+    PAYMENT_METHODS.find((m) => m.id === formData.paymentMethod) || PAYMENT_METHODS[0];
 
   const subtotal = orderSummary?.subtotal || cartItems.reduce((acc, i) => acc + i.product.price * i.quantity, 0);
   const discount = orderSummary?.discount || 0;
@@ -187,9 +220,10 @@ export function CheckoutModal({ orderSummary, cartItems, isOpen, onClose, onComp
     }
   };
 
-  // 10. Place Order submit handler
-  const handlePlaceOrder = (e) => {
+  // 10. Place Order submit handler (syncs with Laravel /api/orders & /api/payments when live)
+  const handlePlaceOrder = async (e) => {
     e.preventDefault();
+    setSubmitError('');
 
     if (!validateAll()) {
       return;
@@ -197,6 +231,82 @@ export function CheckoutModal({ orderSummary, cartItems, isOpen, onClose, onComp
 
     setIsSubmitting(true);
 
+    const customerName = `${formData.firstName} ${formData.lastName}`.trim();
+    const fullAddress = `${formData.address}, ${formData.city}, ${formData.state} ${formData.zipCode}`;
+    const canSubmitToApi =
+      isApiConnected &&
+      cartItems.length > 0 &&
+      cartItems.every((item) => Number.isInteger(Number(item.product.id)));
+
+    if (canSubmitToApi) {
+      try {
+        // 1. Create Order in Laravel (`orders` + `order_items`)
+        const createdOrder = await createOrderApi({
+          customer_name: customerName,
+          customer_email: formData.email.trim(),
+          customer_phone: formData.phone.trim(),
+          shipping_address: fullAddress,
+          notes: `Shipping: ${selectedShipping.name} ($${shippingCost.toFixed(2)}) | Grand Total w/ tax & shipping: $${grandTotal.toFixed(2)}`,
+          items: cartItems.map((item) => ({
+            product_id: Number(item.product.id),
+            quantity: item.quantity
+          }))
+        });
+
+        // 2. Record Payment in Laravel (`payments`)
+        const isInstantPaid = formData.paymentMethod === 'card';
+        const createdPayment = await createPaymentApi({
+          order_id: createdOrder.id,
+          payment_method: formData.paymentMethod,
+          amount: Number(grandTotal.toFixed(2)),
+          currency: 'USD',
+          status: isInstantPaid ? 'paid' : 'pending',
+          transaction_id: isInstantPaid ? `TXN-${Date.now()}` : null,
+          notes: `Payment via ${selectedPayment.name}`
+        });
+
+        const orderDate = new Date(createdOrder.created_at || Date.now()).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric'
+        });
+
+        const orderIdDisplay = createdOrder.order_number || `ORD-${String(createdOrder.id).padStart(4, '0')}`;
+        const rawStatus = isInstantPaid ? 'Processing' : 'Pending';
+
+        setPlacedOrderDetails({
+          message: 'Order Placed Successfully!',
+          orderId: orderIdDisplay,
+          paymentReference: createdPayment.payment_reference,
+          paymentMethodName: selectedPayment.name,
+          paymentStatus: createdPayment.status === 'paid' ? 'Paid' : 'Pending',
+          customerName,
+          orderDate,
+          orderStatus: rawStatus,
+          items: [...cartItems],
+          totalAmount: grandTotal,
+          subtotal,
+          discount,
+          shippingMethod: selectedShipping,
+          shippingCost,
+          tax,
+          email: formData.email,
+          phone: formData.phone,
+          address: fullAddress,
+          totalItems: totalItemCount
+        });
+
+        setIsSubmitting(false);
+        setOrderSuccess(true);
+        onCompleteOrder(orderIdDisplay);
+      } catch (err) {
+        setSubmitError(err.message || 'Could not place order. Please try again.');
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    // Fallback: Demo Mode local order confirmation
     setTimeout(() => {
       const orderId = getNextOrderId();
       const now = new Date();
@@ -208,20 +318,23 @@ export function CheckoutModal({ orderSummary, cartItems, isOpen, onClose, onComp
 
       const details = {
         message: 'Order Placed Successfully!',
-        orderId: orderId,
-        customerName: `${formData.firstName} ${formData.lastName}`.trim(),
-        orderDate: orderDate,
+        orderId,
+        paymentReference: null,
+        paymentMethodName: selectedPayment.name,
+        paymentStatus: formData.paymentMethod === 'card' ? 'Paid' : 'Pending',
+        customerName,
+        orderDate,
         orderStatus: 'Pending',
         items: [...cartItems],
         totalAmount: grandTotal,
-        subtotal: subtotal,
-        discount: discount,
+        subtotal,
+        discount,
         shippingMethod: selectedShipping,
-        shippingCost: shippingCost,
-        tax: tax,
+        shippingCost,
+        tax,
         email: formData.email,
         phone: formData.phone,
-        address: `${formData.address}, ${formData.city}, ${formData.state} ${formData.zipCode}`,
+        address: fullAddress,
         totalItems: totalItemCount
       };
 
@@ -229,13 +342,22 @@ export function CheckoutModal({ orderSummary, cartItems, isOpen, onClose, onComp
       setIsSubmitting(false);
       setOrderSuccess(true);
       onCompleteOrder(orderId);
-    }, 1200);
+    }, 900);
+  };
+
+  const handleCloseModal = () => {
+    if (orderSuccess) {
+      setOrderSuccess(false);
+      setPlacedOrderDetails(null);
+    }
+    setSubmitError('');
+    onClose();
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={handleCloseModal}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <button className="modal-close-btn" onClick={onClose} aria-label="Close checkout modal">
+        <button className="modal-close-btn" onClick={handleCloseModal} aria-label="Close checkout modal">
           <X size={18} />
         </button>
 
@@ -345,6 +467,18 @@ export function CheckoutModal({ orderSummary, cartItems, isOpen, onClose, onComp
                     {placedOrderDetails.shippingMethod.name} ({placedOrderDetails.shippingMethod.time})
                   </span>
                 </div>
+                <div className="confirm-info-row">
+                  <span className="info-key">Payment Method:</span>
+                  <span className="info-val">
+                    {placedOrderDetails.paymentMethodName} ({placedOrderDetails.paymentStatus})
+                  </span>
+                </div>
+                {placedOrderDetails.paymentReference && (
+                  <div className="confirm-info-row">
+                    <span className="info-key">Payment Ref:</span>
+                    <span className="info-val">{placedOrderDetails.paymentReference}</span>
+                  </div>
+                )}
               </div>
 
               <div className="confirm-divider"></div>
@@ -360,7 +494,7 @@ export function CheckoutModal({ orderSummary, cartItems, isOpen, onClose, onComp
 
             <button
               className="primary-action-btn success-btn"
-              onClick={onClose}
+              onClick={handleCloseModal}
             >
               <span>Back to Store</span>
               <ArrowRight size={16} />
@@ -566,6 +700,45 @@ export function CheckoutModal({ orderSummary, cartItems, isOpen, onClose, onComp
                     );
                   })}
                 </div>
+
+                {/* 7b. Payment Method */}
+                <h4 className="form-section-title" style={{ marginTop: '22px' }}>
+                  Payment Method
+                </h4>
+
+                <div className="shipping-methods-container">
+                  {PAYMENT_METHODS.map((method) => {
+                    const isSelected = formData.paymentMethod === method.id;
+                    return (
+                      <label
+                        key={method.id}
+                        className={`shipping-option-card ${isSelected ? 'selected' : ''}`}
+                      >
+                        <input
+                          type="radio"
+                          name="paymentMethod"
+                          value={method.id}
+                          checked={isSelected}
+                          onChange={handleChange}
+                          className="shipping-radio"
+                        />
+                        <div className="shipping-option-info">
+                          <div className="shipping-title-row">
+                            <span className="shipping-name">{method.name}</span>
+                          </div>
+                          <span className="shipping-time">{method.desc}</span>
+                        </div>
+                        <span className="shipping-price-badge">{method.badge}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                {submitError && (
+                  <div className="checkout-submit-error" role="alert">
+                    {submitError}
+                  </div>
+                )}
 
                 {/* 10. Place Order Button */}
                 <button

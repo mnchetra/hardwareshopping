@@ -188,6 +188,9 @@ export default function App() {
   // Complete Order
   const handleCompleteOrder = (orderId) => {
     setCart([]);
+    if (isApiConnected) {
+      loadProducts(false);
+    }
     showNotification('Order Confirmed!', `Order #${orderId} was placed.`, 'success');
   };
 
@@ -528,6 +531,7 @@ export default function App() {
         orderSummary={checkoutSummary || { subtotal: 0, discount: 0, shipping: 0, tax: 0, grandTotal: 0, itemCount: 0 }}
         cartItems={cart}
         onCompleteOrder={handleCompleteOrder}
+        isApiConnected={isApiConnected}
       />
 
       {/* Minimal Footer */}

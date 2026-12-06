@@ -3020,3 +3020,15 @@
   color: #ef4444;
   background: #fef2f2;
 }
+
+/* Checkout API Error Banner */
+.checkout-submit-error {
+  margin-top: 14px;
+  padding: 10px 14px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  border-radius: var(--radius-sm, 8px);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
