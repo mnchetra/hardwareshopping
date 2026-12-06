@@ -1,12 +1,20 @@
 import { useState, useEffect } from 'react';
 import { PRODUCTS } from './data/products';
-import { normalizeProduct, fetchProductsApi, createProductApi, deleteProductApi } from './api';
+import {
+  normalizeProduct,
+  fetchProductsApi,
+  createProductApi,
+  deleteProductApi,
+  fetchOrdersApi,
+  updateOrderStatusApi
+} from './api';
 import { Navbar } from './components/Navbar';
 import { ProductCard } from './components/ProductCard';
 import { ProductQuickViewModal } from './components/ProductQuickViewModal';
 import { AddProductModal } from './components/AddProductModal';
 import { CartView } from './components/CartView';
 import { FavoritesView } from './components/FavoritesView';
+import { OrdersView } from './components/OrdersView';
 import { CheckoutModal } from './components/CheckoutModal';
 import { Toast } from './components/Toast';
 import {
@@ -51,7 +59,17 @@ export default function App() {
     }
   });
 
-  const [activeTab, setActiveTab] = useState('shop'); // 'shop', 'favorites', or 'cart'
+  const [orders, setOrders] = useState(() => {
+    try {
+      const saved = localStorage.getItem('hardwareshopping_orders');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [isLoadingOrders, setIsLoadingOrders] = useState(false);
+
+  const [activeTab, setActiveTab] = useState('shop'); // 'shop', 'favorites', 'orders', or 'cart'
   const [products, setProducts] = useState(() => PRODUCTS.map(normalizeProduct));
   const [isApiConnected, setIsApiConnected] = useState(false);
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
@@ -95,8 +113,27 @@ export default function App() {
     }
   };
 
+  // Load orders from Laravel API
+  const loadOrders = async () => {
+    setIsLoadingOrders(true);
+    try {
+      const apiOrders = await fetchOrdersApi();
+      setOrders(apiOrders);
+      try {
+        localStorage.setItem('hardwareshopping_orders', JSON.stringify(apiOrders));
+      } catch {
+        // Ignore storage error
+      }
+    } catch {
+      // Keep existing local orders if API is offline
+    } finally {
+      setIsLoadingOrders(false);
+    }
+  };
+
   useEffect(() => {
     loadProducts(false);
+    loadOrders();
   }, []);
 
   // Sync cart to localStorage
@@ -186,12 +223,56 @@ export default function App() {
   };
 
   // Complete Order
-  const handleCompleteOrder = (orderId) => {
+  const handleCompleteOrder = (orderId, newOrderRecord) => {
     setCart([]);
+    if (newOrderRecord) {
+      setOrders((prev) => {
+        const updated = [newOrderRecord, ...prev.filter((o) => o.id !== newOrderRecord.id)];
+        try {
+          localStorage.setItem('hardwareshopping_orders', JSON.stringify(updated));
+        } catch {
+          // Ignore storage error
+        }
+        return updated;
+      });
+    }
     if (isApiConnected) {
       loadProducts(false);
+      loadOrders();
     }
     showNotification('Order Confirmed!', `Order #${orderId} was placed.`, 'success');
+  };
+
+  // Update Order Status (local admin control)
+  const handleUpdateOrderStatus = async (orderId, newStatus) => {
+    if (!isLocalHost) return;
+    try {
+      if (isApiConnected && Number.isInteger(Number(orderId))) {
+        const updatedOrder = await updateOrderStatusApi(orderId, newStatus);
+        setOrders((prev) =>
+          prev.map((o) => (o.id === orderId ? updatedOrder : o))
+        );
+        if (newStatus === 'cancelled') {
+          loadProducts(false);
+        }
+        showNotification('Status Updated', `Order status changed to ${newStatus}.`, 'success');
+      } else {
+        setOrders((prev) => {
+          const updated = prev.map((o) =>
+            o.id === orderId ? { ...o, status: newStatus } : o
+          );
+          try {
+            localStorage.setItem('hardwareshopping_orders', JSON.stringify(updated));
+          } catch {
+            // Ignore storage error
+          }
+          return updated;
+        });
+        showNotification('Status Updated', `Demo order status changed to ${newStatus}.`, 'success');
+      }
+    } catch (err) {
+      showNotification('Update Failed', err.message || 'Could not update order status.', 'error');
+    }
   };
 
   // Toggle favorite
@@ -310,9 +391,15 @@ export default function App() {
       <Navbar
         cartCount={totalCartCount}
         favoritesCount={favoriteProducts.length}
+        ordersCount={orders.length}
         onOpenCart={() => setActiveTab('cart')}
         activeTab={activeTab}
-        onSelectTab={(tab) => setActiveTab(tab)}
+        onSelectTab={(tab) => {
+          setActiveTab(tab);
+          if (tab === 'orders' && isApiConnected) {
+            loadOrders();
+          }
+        }}
         searchQuery={searchQuery}
         onSearchChange={(q) => {
           setSearchQuery(q);
@@ -487,6 +574,16 @@ export default function App() {
             onQuickView={(p) => setQuickViewProduct(p)}
             onBackToShop={() => setActiveTab('shop')}
           />
+        ) : activeTab === 'orders' ? (
+          <OrdersView
+            orders={orders}
+            isLoading={isLoadingOrders}
+            isApiConnected={isApiConnected}
+            isLocalHost={isLocalHost}
+            onRefreshOrders={loadOrders}
+            onUpdateStatus={handleUpdateOrderStatus}
+            onBackToShop={() => setActiveTab('shop')}
+          />
         ) : (
           /* Bag / Cart View */
           <CartView
@@ -531,6 +628,10 @@ export default function App() {
         orderSummary={checkoutSummary || { subtotal: 0, discount: 0, shipping: 0, tax: 0, grandTotal: 0, itemCount: 0 }}
         cartItems={cart}
         onCompleteOrder={handleCompleteOrder}
+        onTrackOrders={() => {
+          setActiveTab('orders');
+          if (isApiConnected) loadOrders();
+        }}
         isApiConnected={isApiConnected}
       />
 

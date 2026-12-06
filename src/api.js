@@ -193,3 +193,50 @@ export async function createPaymentApi(paymentPayload) {
 
   return json.data || json;
 }
+
+/**
+ * Fetch orders from the Laravel API backend (GET /api/orders)
+ */
+export async function fetchOrdersApi(search = '') {
+  const url = new URL(`${getApiBaseUrl()}/orders`);
+  url.searchParams.append('per_page', '50');
+  if (search) url.searchParams.append('search', search);
+
+  const response = await fetch(url.toString(), {
+    method: 'GET',
+    headers: {
+      'Accept': 'application/json'
+    }
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch orders (${response.status})`);
+  }
+
+  const json = await response.json();
+  return Array.isArray(json.data) ? json.data : (Array.isArray(json) ? json : []);
+}
+
+/**
+ * Update an order's status in the Laravel API backend (PATCH /api/orders/{id})
+ */
+export async function updateOrderStatusApi(orderId, status) {
+  const response = await fetch(`${getApiBaseUrl()}/orders/${orderId}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json'
+    },
+    body: JSON.stringify({ status })
+  });
+
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const firstFieldError = json.errors
+      ? Object.values(json.errors).flat()[0]
+      : null;
+    throw new Error(firstFieldError || json.message || `Failed to update order (${response.status})`);
+  }
+
+  return json.data || json;
+}

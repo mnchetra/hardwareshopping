@@ -3,6 +3,7 @@ import { ShoppingBag, Sparkles, Search, Heart } from './Icons';
 export function Navbar({
   cartCount,
   favoritesCount = 0,
+  ordersCount = 0,
   onOpenCart,
   activeTab,
   onSelectTab,
@@ -62,6 +63,17 @@ export function Navbar({
             <span>Favorites</span>
             {favoritesCount > 0 && (
               <span className="fav-badge-counter">{favoritesCount}</span>
+            )}
+          </button>
+
+          <button
+            className={`nav-link-btn nav-fav-btn ${activeTab === 'orders' ? 'active' : ''}`}
+            onClick={() => onSelectTab('orders')}
+            aria-label="View orders and status"
+          >
+            <span>Orders</span>
+            {ordersCount > 0 && (
+              <span className="orders-badge-counter">{ordersCount}</span>
             )}
           </button>
 

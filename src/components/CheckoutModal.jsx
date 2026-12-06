@@ -53,6 +53,7 @@ export function CheckoutModal({
   isOpen,
   onClose,
   onCompleteOrder,
+  onTrackOrders,
   isApiConnected = false
 }) {
   // 1-5. Customer Data state
@@ -274,6 +275,26 @@ export function CheckoutModal({
         const orderIdDisplay = createdOrder.order_number || `ORD-${String(createdOrder.id).padStart(4, '0')}`;
         const rawStatus = isInstantPaid ? 'Processing' : 'Pending';
 
+        const orderPayload = {
+          id: createdOrder.id,
+          order_number: orderIdDisplay,
+          customer_name: customerName,
+          customer_email: formData.email.trim(),
+          customer_phone: formData.phone.trim(),
+          shipping_address: fullAddress,
+          status: createdOrder.status || 'pending',
+          total_amount: Number(createdOrder.total_amount ?? grandTotal),
+          notes: createdOrder.notes,
+          created_at: createdOrder.created_at || new Date().toISOString(),
+          items: createdOrder.items || cartItems.map((i) => ({
+            product_id: i.product.id,
+            product_name: i.product.name,
+            unit_price: i.product.price,
+            quantity: i.quantity,
+            subtotal: i.product.price * i.quantity
+          }))
+        };
+
         setPlacedOrderDetails({
           message: 'Order Placed Successfully!',
           orderId: orderIdDisplay,
@@ -298,7 +319,7 @@ export function CheckoutModal({
 
         setIsSubmitting(false);
         setOrderSuccess(true);
-        onCompleteOrder(orderIdDisplay);
+        onCompleteOrder(orderIdDisplay, orderPayload);
       } catch (err) {
         setSubmitError(err.message || 'Could not place order. Please try again.');
         setIsSubmitting(false);
@@ -338,10 +359,30 @@ export function CheckoutModal({
         totalItems: totalItemCount
       };
 
+      const demoOrderRecord = {
+        id: orderId,
+        order_number: orderId,
+        customer_name: customerName,
+        customer_email: formData.email.trim(),
+        customer_phone: formData.phone.trim(),
+        shipping_address: fullAddress,
+        status: 'pending',
+        total_amount: Number(grandTotal.toFixed(2)),
+        notes: `Shipping: ${selectedShipping.name} • Payment: ${selectedPayment.name}`,
+        created_at: now.toISOString(),
+        items: cartItems.map((i) => ({
+          product_id: i.product.id,
+          product_name: i.product.name,
+          unit_price: i.product.price,
+          quantity: i.quantity,
+          subtotal: Number((i.product.price * i.quantity).toFixed(2))
+        }))
+      };
+
       setPlacedOrderDetails(details);
       setIsSubmitting(false);
       setOrderSuccess(true);
-      onCompleteOrder(orderId);
+      onCompleteOrder(orderId, demoOrderRecord);
     }, 900);
   };
 
@@ -492,13 +533,28 @@ export function CheckoutModal({
               </div>
             </div>
 
-            <button
-              className="primary-action-btn success-btn"
-              onClick={handleCloseModal}
-            >
-              <span>Back to Store</span>
-              <ArrowRight size={16} />
-            </button>
+            <div className="success-actions-row">
+              {onTrackOrders && (
+                <button
+                  type="button"
+                  className="primary-action-btn success-btn"
+                  onClick={() => {
+                    handleCloseModal();
+                    onTrackOrders();
+                  }}
+                >
+                  <span>Track Order Status</span>
+                  <ArrowRight size={16} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="secondary-action-btn success-btn"
+                onClick={handleCloseModal}
+              >
+                <span>Back to Store</span>
+              </button>
+            </div>
           </div>
         ) : (
           /* Checkout Form View */
