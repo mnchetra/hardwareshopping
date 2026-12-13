@@ -32,8 +32,8 @@ export function CartView({
 
   const discountAmount = subtotal * appliedDiscount;
   const taxableSubtotal = Math.max(0, subtotal - discountAmount);
-  // Free shipping over $100, otherwise $15.00 flat shipping
-  const shipping = subtotal > 100 || subtotal === 0 ? 0 : 15.0;
+  // Standard delivery is FREE; express/priority shipping can be selected at checkout
+  const shipping = 0;
   // Estimated sales tax (8.25%)
   const tax = taxableSubtotal * 0.0825;
   const grandTotal = taxableSubtotal + shipping + tax;
@@ -288,13 +288,9 @@ export function CartView({
               )}
 
               <div className="summary-line">
-                <span className="line-label">Estimated Shipping</span>
+                <span className="line-label">Shipping</span>
                 <span className="line-value">
-                  {shipping === 0 ? (
-                    <span className="shipping-free">FREE</span>
-                  ) : (
-                    `$${shipping.toFixed(2)}`
-                  )}
+                  <span className="shipping-free">FREE (Standard)</span>
                 </span>
               </div>
 
