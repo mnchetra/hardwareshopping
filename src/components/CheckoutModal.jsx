@@ -1,6 +1,12 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import { X, Check, ShieldCheck, ArrowRight, Truck } from './Icons';
-import { createOrderApi, createPaymentApi } from '../api';
+import {
+  createOrderApi,
+  createPaymentApi,
+  generateBakongKhqrApi,
+  verifyBakongPaymentApi
+} from '../api';
 
 const SHIPPING_METHODS = [
   {
@@ -28,6 +34,12 @@ const SHIPPING_METHODS = [
 
 const PAYMENT_METHODS = [
   {
+    id: 'bakong_khqr',
+    name: 'Bakong KHQR',
+    desc: 'Scan with Bakong, ABA, ACLEDA & any KHQR app',
+    badge: 'KHQR'
+  },
+  {
     id: 'card',
     name: 'Credit / Debit Card',
     desc: 'Instant confirmation',
@@ -36,7 +48,7 @@ const PAYMENT_METHODS = [
   {
     id: 'bank_transfer',
     name: 'Bank Transfer',
-    desc: 'Direct wire / ABA / KHQR',
+    desc: 'Direct wire / manual verification',
     badge: 'Manual'
   },
   {
@@ -67,7 +79,7 @@ export function CheckoutModal({
     state: '',
     zipCode: '',
     shippingMethod: 'standard',
-    paymentMethod: 'card'
+    paymentMethod: 'bakong_khqr'
   });
 
   // 6. Validation errors state
@@ -78,6 +90,68 @@ export function CheckoutModal({
   const [submitError, setSubmitError] = useState('');
   const [orderSuccess, setOrderSuccess] = useState(false);
   const [placedOrderDetails, setPlacedOrderDetails] = useState(null);
+
+  // Bakong KHQR step state
+  const [khqrSession, setKhqrSession] = useState(null); // { payment, order, detailsDraft }
+  const [khqrStatusMsg, setKhqrStatusMsg] = useState('Waiting for scan & payment...');
+  const [khqrExpired, setKhqrExpired] = useState(false);
+  const [isCheckingKhqr, setIsCheckingKhqr] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const pollRef = useRef(null);
+
+  // Countdown + auto-poll Bakong payment every 4s while QR screen is active
+  useEffect(() => {
+    if (!isOpen || !khqrSession || khqrExpired || orderSuccess) {
+      return undefined;
+    }
+
+    const updateTimer = () => {
+      if (!khqrSession.payment?.expires_at) return;
+      const diff = Math.max(0, Math.floor((new Date(khqrSession.payment.expires_at).getTime() - Date.now()) / 1000));
+      setSecondsLeft(diff);
+      if (diff === 0) {
+        setKhqrExpired(true);
+        setKhqrStatusMsg('QR code has expired. Generate a new one below.');
+      }
+    };
+
+    updateTimer();
+    const timerInterval = setInterval(updateTimer, 1000);
+
+    const checkPayment = async () => {
+      try {
+        const res = await verifyBakongPaymentApi({ paymentId: khqrSession.payment.id });
+        if (res.paid) {
+          clearInterval(pollRef.current);
+          const finalDetails = {
+            ...khqrSession.detailsDraft,
+            orderStatus: 'Processing',
+            paymentStatus: 'Paid',
+            paymentReference: res.payment?.payment_reference || khqrSession.payment.payment_reference
+          };
+          setPlacedOrderDetails(finalDetails);
+          setKhqrSession(null);
+          setOrderSuccess(true);
+          onCompleteOrder(finalDetails.orderId, {
+            ...khqrSession.orderPayload,
+            status: res.payment?.order?.status || 'processing'
+          });
+        } else if (res.expired) {
+          setKhqrExpired(true);
+          setKhqrStatusMsg(res.message || 'QR code has expired.');
+        }
+      } catch {
+        // Silently retry on next tick
+      }
+    };
+
+    pollRef.current = setInterval(checkPayment, 4000);
+
+    return () => {
+      clearInterval(timerInterval);
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, [isOpen, khqrSession, khqrExpired, orderSuccess, onCompleteOrder]);
 
   if (!isOpen) return null;
 
@@ -254,7 +328,66 @@ export function CheckoutModal({
           }))
         });
 
-        // 2. Record Payment in Laravel (`payments`)
+        // 2. If Bakong KHQR selected, generate QR and show scan screen
+        if (formData.paymentMethod === 'bakong_khqr') {
+          const khqrPayment = await generateBakongKhqrApi(createdOrder.id, 15);
+          const orderDate = new Date(createdOrder.created_at || Date.now()).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric'
+          });
+          const orderIdDisplay = createdOrder.order_number || `ORD-${String(createdOrder.id).padStart(4, '0')}`;
+
+          const orderPayload = {
+            id: createdOrder.id,
+            order_number: orderIdDisplay,
+            customer_name: customerName,
+            customer_email: formData.email.trim(),
+            customer_phone: formData.phone.trim(),
+            shipping_address: fullAddress,
+            status: createdOrder.status || 'pending',
+            total_amount: Number(createdOrder.total_amount ?? grandTotal),
+            notes: createdOrder.notes,
+            created_at: createdOrder.created_at || new Date().toISOString(),
+            items: createdOrder.items || cartItems.map((i) => ({
+              product_id: i.product.id,
+              product_name: i.product.name,
+              unit_price: i.product.price,
+              quantity: i.quantity,
+              subtotal: i.product.price * i.quantity
+            }))
+          };
+
+          const detailsDraft = {
+            message: 'Order Placed Successfully!',
+            orderId: orderIdDisplay,
+            paymentReference: khqrPayment.payment_reference,
+            paymentMethodName: selectedPayment.name,
+            paymentStatus: 'Pending',
+            customerName,
+            orderDate,
+            orderStatus: 'Pending',
+            items: [...cartItems],
+            totalAmount: Number(khqrPayment.amount ?? createdOrder.total_amount ?? grandTotal),
+            subtotal,
+            discount,
+            shippingMethod: selectedShipping,
+            shippingCost,
+            tax,
+            email: formData.email,
+            phone: formData.phone,
+            address: fullAddress,
+            totalItems: totalItemCount
+          };
+
+          setKhqrExpired(false);
+          setKhqrStatusMsg('Waiting for scan & payment...');
+          setKhqrSession({ payment: khqrPayment, order: createdOrder, orderPayload, detailsDraft });
+          setIsSubmitting(false);
+          return;
+        }
+
+        // 2b. Other payment methods: Record Payment in Laravel (`payments`)
         const isInstantPaid = formData.paymentMethod === 'card';
         const createdPayment = await createPaymentApi({
           order_id: createdOrder.id,
@@ -386,11 +519,70 @@ export function CheckoutModal({
     }, 900);
   };
 
+  const handleManualVerifyKhqr = async () => {
+    if (!khqrSession) return;
+    setIsCheckingKhqr(true);
+    try {
+      const res = await verifyBakongPaymentApi({ paymentId: khqrSession.payment.id });
+      if (res.paid) {
+        const finalDetails = {
+          ...khqrSession.detailsDraft,
+          orderStatus: 'Processing',
+          paymentStatus: 'Paid',
+          paymentReference: res.payment?.payment_reference || khqrSession.payment.payment_reference
+        };
+        setPlacedOrderDetails(finalDetails);
+        setKhqrSession(null);
+        setOrderSuccess(true);
+        onCompleteOrder(finalDetails.orderId, {
+          ...khqrSession.orderPayload,
+          status: res.payment?.order?.status || 'processing'
+        });
+      } else if (res.expired) {
+        setKhqrExpired(true);
+        setKhqrStatusMsg(res.message || 'QR code has expired.');
+      } else {
+        setKhqrStatusMsg(res.message || 'Payment not received yet. Please scan and pay in your Bakong app.');
+      }
+    } catch (err) {
+      setKhqrStatusMsg(err.message || 'Could not verify payment right now.');
+    } finally {
+      setIsCheckingKhqr(false);
+    }
+  };
+
+  const handleRegenerateKhqr = async () => {
+    if (!khqrSession) return;
+    setIsCheckingKhqr(true);
+    try {
+      const newPayment = await generateBakongKhqrApi(khqrSession.order.id, 15);
+      setKhqrExpired(false);
+      setKhqrStatusMsg('New QR code generated. Waiting for scan & payment...');
+      setKhqrSession((prev) => ({ ...prev, payment: newPayment }));
+    } catch (err) {
+      setKhqrStatusMsg(err.message || 'Failed to generate new QR code.');
+    } finally {
+      setIsCheckingKhqr(false);
+    }
+  };
+
+  const handleFinishPendingKhqr = () => {
+    if (!khqrSession) return;
+    const pendingDetails = khqrSession.detailsDraft;
+    const payload = khqrSession.orderPayload;
+    setPlacedOrderDetails(pendingDetails);
+    setKhqrSession(null);
+    setOrderSuccess(true);
+    onCompleteOrder(pendingDetails.orderId, payload);
+  };
+
   const handleCloseModal = () => {
+    if (pollRef.current) clearInterval(pollRef.current);
     if (orderSuccess) {
       setOrderSuccess(false);
       setPlacedOrderDetails(null);
     }
+    setKhqrSession(null);
     setSubmitError('');
     onClose();
   };
@@ -402,7 +594,80 @@ export function CheckoutModal({
           <X size={18} />
         </button>
 
-        {orderSuccess && placedOrderDetails ? (
+        {khqrSession ? (
+          /* =================================================================
+             BAKONG KHQR SCAN & VERIFY SCREEN
+             ================================================================= */
+          <div className="khqr-payment-view">
+            <div className="khqr-header-badge">
+              <ShieldCheck size={15} />
+              <span>Bakong KHQR • Instant Verification</span>
+            </div>
+            <h2 className="khqr-title">Scan to Pay with Bakong</h2>
+            <p className="khqr-subtitle">
+              Order <strong>{khqrSession.detailsDraft.orderId}</strong> • Amount:{' '}
+              <strong>
+                ${Number(khqrSession.payment.amount ?? khqrSession.detailsDraft.totalAmount).toFixed(2)}{' '}
+                {khqrSession.payment.currency || 'USD'}
+              </strong>
+            </p>
+
+            <div className="khqr-card">
+              <div className="khqr-card-banner">KHQR</div>
+              <div className="khqr-qr-box">
+                <QRCodeSVG
+                  value={khqrSession.payment.qr_string}
+                  size={220}
+                  level="M"
+                  includeMargin={true}
+                />
+              </div>
+              <div className="khqr-card-meta">
+                <span>Ref: {khqrSession.payment.payment_reference}</span>
+                <span className={`khqr-timer ${khqrExpired ? 'expired' : ''}`}>
+                  {khqrExpired
+                    ? 'Expired'
+                    : `Expires in ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`}
+                </span>
+              </div>
+            </div>
+
+            <div className={`khqr-status-banner ${khqrExpired ? 'expired' : ''}`}>
+              <span className="khqr-pulse-dot" />
+              <span>{khqrStatusMsg}</span>
+            </div>
+
+            <div className="khqr-actions-row">
+              {khqrExpired ? (
+                <button
+                  type="button"
+                  className="primary-action-btn"
+                  onClick={handleRegenerateKhqr}
+                  disabled={isCheckingKhqr}
+                >
+                  <span>{isCheckingKhqr ? 'Generating...' : 'Generate New QR'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="primary-action-btn"
+                  onClick={handleManualVerifyKhqr}
+                  disabled={isCheckingKhqr}
+                >
+                  <span>{isCheckingKhqr ? 'Checking Bakong...' : "I've Paid — Check Now"}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="secondary-action-btn"
+                onClick={handleFinishPendingKhqr}
+              >
+                <span>Pay Later (Keep Pending)</span>
+              </button>
+            </div>
+          </div>
+        ) : orderSuccess && placedOrderDetails ? (
           /* =================================================================
              CONFIRM ORDER SCREEN - EXACT USER REQUIREMENTS:
              • Message: Order Placed Successfully! 

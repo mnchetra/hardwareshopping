@@ -246,3 +246,56 @@ export async function updateOrderStatusApi(orderId, status) {
 
   return json.data || json;
 }
+
+/**
+ * Generate a Bakong KHQR code for an order (POST /api/payments/bakong/generate)
+ */
+export async function generateBakongKhqrApi(orderId, expiresInMinutes = 15) {
+  const response = await fetch(`${getApiBaseUrl()}/payments/bakong/generate`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json'
+    },
+    body: JSON.stringify({
+      order_id: Number(orderId),
+      expires_in_minutes: expiresInMinutes
+    })
+  });
+
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const firstFieldError = json.errors
+      ? Object.values(json.errors).flat()[0]
+      : null;
+    throw new Error(firstFieldError || json.message || `Failed to generate KHQR (${response.status})`);
+  }
+
+  return json.data || json;
+}
+
+/**
+ * Verify a Bakong KHQR payment status (POST /api/payments/bakong/verify)
+ */
+export async function verifyBakongPaymentApi({ paymentId, md5Hash }) {
+  const payload = paymentId ? { payment_id: Number(paymentId) } : { md5_hash: md5Hash };
+
+  const response = await fetch(`${getApiBaseUrl()}/payments/bakong/verify`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json'
+    },
+    body: JSON.stringify(payload)
+  });
+
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const firstFieldError = json.errors
+      ? Object.values(json.errors).flat()[0]
+      : null;
+    throw new Error(firstFieldError || json.message || `Failed to verify Bakong payment (${response.status})`);
+  }
+
+  return json;
+}
