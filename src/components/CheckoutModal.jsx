@@ -95,16 +95,24 @@ export function CheckoutModal({
   // Bakong KHQR step state
   const [khqrSession, setKhqrSession] = useState(null); // { payment, order, detailsDraft }
   const [khqrStatusMsg, setKhqrStatusMsg] = useState('Waiting for scan & payment...');
+  const [khqrPaid, setKhqrPaid] = useState(false);
   const [khqrExpired, setKhqrExpired] = useState(false);
   const [isCheckingKhqr, setIsCheckingKhqr] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const pollRef = useRef(null);
+  const onCompleteOrderRef = useRef(onCompleteOrder);
 
-  // Countdown + auto-poll Bakong payment every 4s while QR screen is active
   useEffect(() => {
-    if (!isOpen || !khqrSession || khqrExpired || orderSuccess) {
+    onCompleteOrderRef.current = onCompleteOrder;
+  }, [onCompleteOrder]);
+
+  // Countdown + auto-poll Bakong payment every 2.5s while QR screen is active
+  useEffect(() => {
+    if (!isOpen || !khqrSession || khqrExpired || khqrPaid || orderSuccess) {
       return undefined;
     }
+
+    let isCancelled = false;
 
     const updateTimer = () => {
       if (!khqrSession.payment?.expires_at) return;
@@ -120,23 +128,34 @@ export function CheckoutModal({
     const timerInterval = setInterval(updateTimer, 1000);
 
     const checkPayment = async () => {
+      if (isCancelled) return;
       try {
         const res = await verifyBakongPaymentApi({ paymentId: khqrSession.payment.id });
+        if (isCancelled) return;
+
         if (res.paid) {
           clearInterval(pollRef.current);
+          setKhqrPaid(true);
+          setKhqrStatusMsg('Payment Confirmed! Completing your order...');
+
           const finalDetails = {
             ...khqrSession.detailsDraft,
             orderStatus: 'Processing',
             paymentStatus: 'Paid',
             paymentReference: res.payment?.payment_reference || khqrSession.payment.payment_reference
           };
-          setPlacedOrderDetails(finalDetails);
-          setKhqrSession(null);
-          setOrderSuccess(true);
-          onCompleteOrder(finalDetails.orderId, {
-            ...khqrSession.orderPayload,
-            status: res.payment?.order?.status || 'processing'
-          });
+
+          setTimeout(() => {
+            if (isCancelled) return;
+            setPlacedOrderDetails(finalDetails);
+            setKhqrSession(null);
+            setKhqrPaid(false);
+            setOrderSuccess(true);
+            onCompleteOrderRef.current(finalDetails.orderId, {
+              ...khqrSession.orderPayload,
+              status: res.payment?.order?.status || 'processing'
+            });
+          }, 1100);
         } else if (res.expired) {
           setKhqrExpired(true);
           setKhqrStatusMsg(res.message || 'QR code has expired.');
@@ -146,13 +165,16 @@ export function CheckoutModal({
       }
     };
 
-    pollRef.current = setInterval(checkPayment, 4000);
+    const initialCheckTimeout = setTimeout(checkPayment, 1500);
+    pollRef.current = setInterval(checkPayment, 2500);
 
     return () => {
+      isCancelled = true;
+      clearTimeout(initialCheckTimeout);
       clearInterval(timerInterval);
       if (pollRef.current) clearInterval(pollRef.current);
     };
-  }, [isOpen, khqrSession, khqrExpired, orderSuccess, onCompleteOrder]);
+  }, [isOpen, khqrSession, khqrExpired, khqrPaid, orderSuccess]);
 
   if (!isOpen) return null;
 
@@ -383,6 +405,7 @@ export function CheckoutModal({
             totalItems: totalItemCount
           };
 
+          setKhqrPaid(false);
           setKhqrExpired(false);
           setKhqrStatusMsg('Waiting for scan & payment...');
           setKhqrSession({ payment: khqrPayment, order: createdOrder, orderPayload, detailsDraft });
@@ -586,6 +609,7 @@ export function CheckoutModal({
       setOrderSuccess(false);
       setPlacedOrderDetails(null);
     }
+    setKhqrPaid(false);
     setKhqrSession(null);
     setSubmitError('');
     onClose();
@@ -651,7 +675,7 @@ export function CheckoutModal({
               </div>
             </div>
 
-            <div className={`khqr-status-banner ${khqrExpired ? 'expired' : ''}`}>
+            <div className={`khqr-status-banner ${khqrPaid ? 'paid' : khqrExpired ? 'expired' : ''}`}>
               <span className="khqr-pulse-dot" />
               <span>{khqrStatusMsg}</span>
             </div>
