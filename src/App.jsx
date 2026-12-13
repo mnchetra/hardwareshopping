@@ -423,10 +423,6 @@ export default function App() {
                   A minimal collection of aerospace-grade laptops, ergonomic input tools, acoustic mechanical keyboards, and calibrated 4K displays.
                 </p>
                 <div className="hero-cta-group">
-                  <a href="#product-grid" className="hero-primary-btn">
-                    <span>Explore Collection</span>
-                    <ArrowRight size={16} />
-                  </a>
                   {cart.length > 0 && (
                     <button
                       className="hero-secondary-btn"
