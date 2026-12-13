@@ -87,6 +87,7 @@ export function CheckoutModal({
   const [touched, setTouched] = useState({});
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [loadingMessage, setLoadingMessage] = useState('Creating your order...');
   const [submitError, setSubmitError] = useState('');
   const [orderSuccess, setOrderSuccess] = useState(false);
   const [placedOrderDetails, setPlacedOrderDetails] = useState(null);
@@ -305,6 +306,7 @@ export function CheckoutModal({
     }
 
     setIsSubmitting(true);
+    setLoadingMessage('Creating your order...');
 
     const customerName = `${formData.firstName} ${formData.lastName}`.trim();
     const fullAddress = `${formData.address}, ${formData.city}, ${formData.state} ${formData.zipCode}`;
@@ -330,6 +332,7 @@ export function CheckoutModal({
 
         // 2. If Bakong KHQR selected, generate QR and show scan screen
         if (formData.paymentMethod === 'bakong_khqr') {
+          setLoadingMessage('Generating Bakong KHQR code...');
           const khqrPayment = await generateBakongKhqrApi(createdOrder.id, 15);
           const orderDate = new Date(createdOrder.created_at || Date.now()).toLocaleDateString('en-US', {
             month: 'short',
@@ -388,6 +391,7 @@ export function CheckoutModal({
         }
 
         // 2b. Other payment methods: Record Payment in Laravel (`payments`)
+        setLoadingMessage('Recording payment...');
         const isInstantPaid = formData.paymentMethod === 'card';
         const createdPayment = await createPaymentApi({
           order_id: createdOrder.id,
@@ -588,11 +592,26 @@ export function CheckoutModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={handleCloseModal}>
+    <div className="modal-backdrop" onClick={isSubmitting ? undefined : handleCloseModal}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <button className="modal-close-btn" onClick={handleCloseModal} aria-label="Close checkout modal">
+        <button
+          className="modal-close-btn"
+          onClick={handleCloseModal}
+          disabled={isSubmitting}
+          aria-label="Close checkout modal"
+        >
           <X size={18} />
         </button>
+
+        {isSubmitting && (
+          <div className="checkout-loading-overlay" role="status" aria-live="polite">
+            <div className="checkout-loading-box">
+              <span className="checkout-spinner-lg" aria-hidden="true" />
+              <h3>Processing Your Order</h3>
+              <p>{loadingMessage}</p>
+            </div>
+          </div>
+        )}
 
         {khqrSession ? (
           /* =================================================================
@@ -1068,7 +1087,10 @@ export function CheckoutModal({
                   disabled={isSubmitting}
                 >
                   {isSubmitting ? (
-                    <span className="spinner-text">Placing Order...</span>
+                    <span className="spinner-text">
+                      <span className="btn-spinner" aria-hidden="true" />
+                      <span>{loadingMessage}</span>
+                    </span>
                   ) : (
                     <>
                       <span>Place Order • ${grandTotal.toFixed(2)}</span>
