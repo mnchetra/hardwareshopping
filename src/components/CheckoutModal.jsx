@@ -859,7 +859,7 @@ export function CheckoutModal({
               <form className="checkout-form" onSubmit={handlePlaceOrder} noValidate>
                 {/* 1-5. Customer Information */}
                 <h4 className="form-section-title">Customer Information</h4>
-                
+
                 <div className="form-grid">
                   {/* 1. First Name */}
                   <div className={`form-group ${errors.firstName && touched.firstName ? 'has-error' : ''}`}>
