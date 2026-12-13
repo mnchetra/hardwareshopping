@@ -87,7 +87,8 @@ export async function fetchProductsApi(options = {}) {
   const response = await fetch(url.toString(), {
     method: 'GET',
     headers: {
-      'Accept': 'application/json'
+      'Accept': 'application/json',
+      'ngrok-skip-browser-warning': 'true'
     }
   });
 
@@ -119,7 +120,8 @@ export async function createProductApi(productData) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Accept': 'application/json'
+      'Accept': 'application/json',
+      'ngrok-skip-browser-warning': 'true'
     },
     body: JSON.stringify(payload)
   });
@@ -141,7 +143,8 @@ export async function deleteProductApi(id) {
   const response = await fetch(`${getApiBaseUrl()}/products/${id}`, {
     method: 'DELETE',
     headers: {
-      'Accept': 'application/json'
+      'Accept': 'application/json',
+      'ngrok-skip-browser-warning': 'true'
     }
   });
 
@@ -160,7 +163,8 @@ export async function createOrderApi(orderPayload) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Accept': 'application/json'
+      'Accept': 'application/json',
+      'ngrok-skip-browser-warning': 'true'
     },
     body: JSON.stringify(orderPayload)
   });
@@ -184,7 +188,8 @@ export async function createPaymentApi(paymentPayload) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Accept': 'application/json'
+      'Accept': 'application/json',
+      'ngrok-skip-browser-warning': 'true'
     },
     body: JSON.stringify(paymentPayload)
   });
@@ -211,7 +216,8 @@ export async function fetchOrdersApi(search = '') {
   const response = await fetch(url.toString(), {
     method: 'GET',
     headers: {
-      'Accept': 'application/json'
+      'Accept': 'application/json',
+      'ngrok-skip-browser-warning': 'true'
     }
   });
 
@@ -231,7 +237,8 @@ export async function updateOrderStatusApi(orderId, status) {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
-      'Accept': 'application/json'
+      'Accept': 'application/json',
+      'ngrok-skip-browser-warning': 'true'
     },
     body: JSON.stringify({ status })
   });
@@ -255,7 +262,8 @@ export async function generateBakongKhqrApi(orderId, expiresInMinutes = 15) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Accept': 'application/json'
+      'Accept': 'application/json',
+      'ngrok-skip-browser-warning': 'true'
     },
     body: JSON.stringify({
       order_id: Number(orderId),
@@ -284,7 +292,8 @@ export async function verifyBakongPaymentApi({ paymentId, md5Hash }) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Accept': 'application/json'
+      'Accept': 'application/json',
+      'ngrok-skip-browser-warning': 'true'
     },
     body: JSON.stringify(payload)
   });
